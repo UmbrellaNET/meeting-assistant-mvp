@@ -1,4 +1,4 @@
-# AI Meeting Assistant MVP Starter 
+# AI Meeting Assistant MVP Starter
 
 A development-ready monorepo for a post-meeting AI assistant. The starter focuses on the first vertical slice:
 
@@ -21,6 +21,7 @@ A development-ready monorepo for a post-meeting AI assistant. The starter focuse
 - MinIO for local S3-compatible object storage
 - Docker Compose for local development (preferred when Docker works)
 - ServBay native setup on Windows when Docker/WSL is unavailable
+- Vercel (web), Render (API and worker) and Neon (Postgres) for hosting
 
 ## Repository layout
 
@@ -30,7 +31,7 @@ apps/web/              Next.js dashboard and transcript review UI
 services/worker/       Python transcription and normalization service
 docs/                  Architecture, sequence diagrams and OpenAPI starter
 samples/               Sample transcript file for smoke testing
-compose.yaml            Local development environment
+compose.yaml           Local development environment
 ```
 
 ## Quick start (Docker Compose)
@@ -56,7 +57,7 @@ If Docker cannot start (common when WSL2 or firmware virtualization is disabled)
 
 Full step-by-step guide: **[docs/servbay-local-setup.md](docs/servbay-local-setup.md)**.
 
-## URLs and demo account
+## Local URLs and demo account
 
 Open:
 
@@ -65,16 +66,37 @@ Open:
 - Worker health: http://localhost:8100/health
 - MinIO console: http://localhost:9001
 
-Demo account created by the seeder:
+Demo account created by the seeder (local development only):
 
 ```text
 Email: developer@example.com
 Password: password
 ```
 
+## Hosted deployment
+
+| Component | Source | Host |
+| --- | --- | --- |
+| Web UI | `apps/web` | Vercel |
+| API | `apps/api` | Render |
+| AI worker | `services/worker` | Render (separate service) |
+| Database | PostgreSQL | Neon |
+
+Processing uploads also requires:
+
+- **A queue consumer.** Run `php artisan queue:work` alongside the API, or queued uploads will stay unprocessed.
+- **Redis.** Use a hosted instance for queues and cache.
+- **S3-compatible object storage.** The local MinIO instance is not reachable from hosted services.
+- **Worker connectivity.** Set the worker's public URL on whichever service calls it. See `.env.example` for variable names.
+
+Notes:
+
+- Do not seed the demo account into a hosted database. Register your own account instead.
+- Free Render web services sleep when idle, so the first request after a pause can be slow.
+
 ## First smoke test
 
-1. Log in with the seeded account.
+1. Log in (locally with the seeded account, or with your own account when hosted).
 2. Create a meeting.
 3. Upload `samples/sample-meeting.vtt` as a transcript artifact.
 4. Refresh the meeting page after the queue processes the file.
