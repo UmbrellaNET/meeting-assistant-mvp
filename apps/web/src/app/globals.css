@@ -565,3 +565,5 @@ pre,code{white-space:pre-wrap;overflow-wrap:anywhere;max-width:100%}
 /* Related passages on the search page */
 .search-related-text{white-space:pre-wrap;color:var(--muted);font-size:14px;line-height:1.5}
 
+/* Calmer navigation: brand colour marks only the current page */
+.sidebar nav a:not(.active):not(:hover),.nav-group-toggle:not(.active):not(:hover){color:var(--muted)}
