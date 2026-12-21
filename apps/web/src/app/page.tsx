@@ -3,10 +3,6 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
-import { DataTable } from '@/components/DataTable';
-import { IconButton, TableActions } from '@/components/IconButton';
-import { ParticipationBadge } from '@/components/ParticipationBadge';
-import { StatusBadge } from '@/components/StatusBadge';
 import { useAuth } from '@/components/AuthProvider';
 import { useToast } from '@/components/ToastProvider';
 import { api, downloadFile } from '@/lib/api';
@@ -23,6 +19,7 @@ import {
   unwrapPaginated,
 } from '@/lib/lists';
 import type { DashboardPayload, Invitation, Meeting, Paginated } from '@/lib/types';
+import styles from './dashboard.module.css';
 
 type WorkspaceState = {
   pending: Invitation[];
@@ -85,8 +82,26 @@ async function loadWorkspace(isSuperAdmin: boolean): Promise<WorkspaceState> {
   };
 }
 
+function noteState(meeting: Meeting) {
+  if (meeting.status.includes('failed') || meeting.processing_status.includes('failed')) return ['failed', 'Failed'];
+  if (isProcessingMeeting(meeting)) return ['busy', 'Processing'];
+  if (meeting.status === 'ready') return ['ready', 'Ready'];
+  return ['idle', meeting.processing_status.replaceAll('_', ' ')];
+}
+
+function dayParts(iso?: string) {
+  const date = iso ? new Date(iso) : null;
+  if (!date || Number.isNaN(date.getTime())) return { day: '–', weekday: 'TBC', time: 'Time to be confirmed' };
+  return {
+    day: String(date.getDate()),
+    weekday: date.toLocaleDateString(undefined, { weekday: 'short' }),
+    time: date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }),
+  };
+}
+
 export default function Dashboard() {
-  const { isSuperAdmin } = useAuth();
+  const { user, isSuperAdmin } = useAuth();
+  const [query, setQuery] = useState('');
   const toast = useToast();
   const [workspace, setWorkspace] = useState<WorkspaceState | null>(null);
   const [error, setError] = useState('');
@@ -145,154 +160,127 @@ export default function Dashboard() {
     }
   };
 
+  const menu = (meeting: Meeting) => (
+    <details className={styles.menu}>
+      <summary aria-label={`More actions for ${meeting.title}`}>⋯</summary>
+      <div>
+        <button type="button" onClick={() => void exportToCalendar(meeting)}>Add to calendar</button>
+        <button type="button" className={styles.danger} onClick={() => setDeleting(meeting)}>Delete meeting</button>
+      </div>
+    </details>
+  );
+
+  const loading = workspace === null && !error;
+  const pending = workspace?.pending ?? [];
+  const upcoming = [...(workspace?.upcoming ?? [])].sort((a, b) =>
+    (a.scheduled_start_at ?? '').localeCompare(b.scheduled_start_at ?? ''),
+  );
+  const notes = (workspace?.notes ?? []).filter((m) => m.title.toLowerCase().includes(query.trim().toLowerCase()));
+  const firstName = user?.name?.split(' ')[0];
+
   return (
-    <div>
-      <header className="page-header">
+    <div className={styles.page}>
+      <header className={styles.header}>
         <div>
-          <h1>Dashboard</h1>
+          <h1>{firstName ? `Welcome back, ${firstName}` : 'Dashboard'}</h1>
+          <p>
+            {new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}
+          </p>
         </div>
-        <Link className="primary-button" href="/meetings/new">
-          Create Meeting
-        </Link>
+        <Link className="primary-button" href="/meetings/new">New meeting</Link>
       </header>
 
-      {error ? <div className="error-box">{error}</div> : null}
+      {error ? (
+        <div className="error-box" role="alert">
+          {error} <button type="button" className={styles.textButton} onClick={() => void load()}>Try again</button>
+        </div>
+      ) : null}
 
       {isSuperAdmin && workspace ? (
-        <section className="metric-grid org-strip">
-          <div className="metric">
-            <small>Organisation meetings</small>
-            <strong>{workspace.orgTotal ?? '—'}</strong>
-            <span>Visible across this tenant</span>
-          </div>
-          <div className="metric">
-            <small>Ready for review</small>
-            <strong>{workspace.orgReady ?? '—'}</strong>
-            <span>Transcript available</span>
-          </div>
-          <div className="metric">
-            <small>In processing</small>
-            <strong>{workspace.orgProcessing ?? '—'}</strong>
-            <span>Queue or AI worker</span>
-          </div>
+        <dl className={styles.org}>
+          <div><dt>Organisation meetings</dt><dd>{workspace.orgTotal ?? '–'}</dd></div>
+          <div><dt>Ready for review</dt><dd>{workspace.orgReady ?? '–'}</dd></div>
+          <div><dt>Processing</dt><dd>{workspace.orgProcessing ?? '–'}</dd></div>
+        </dl>
+      ) : null}
+
+      {pending.length ? (
+        <section className={`${styles.card} ${styles.invites}`}>
+          <h2>Waiting for your reply ({pending.length})</h2>
+          <ul>
+            {pending.map((invitation) => {
+              const id = invitationMeetingId(invitation);
+              return (
+                <li key={id}>
+                  <div className={styles.main}>
+                    <Link href={`/meetings/${id}`}>{invitationTitle(invitation)}</Link>
+                    <span>{formatWhen(invitationWhen(invitation))} · {invitationRole(invitation) === 'convenor' ? 'Convenor' : 'Attendee'}</span>
+                  </div>
+                  <button type="button" className={styles.accept} disabled={Boolean(actingId)} onClick={() => void respond(id, 'accepted')}>Accept</button>
+                  <button type="button" className={styles.decline} disabled={Boolean(actingId)} onClick={() => void respond(id, 'declined')}>Decline</button>
+                </li>
+              );
+            })}
+          </ul>
         </section>
       ) : null}
 
-      <section className="metric-grid">
-        <div className="metric">
-          <small>Pending invitations</small>
-          <strong>{workspace?.pending.length ?? '—'}</strong>
-          <span>Waiting for your response</span>
-        </div>
-        <div className="metric">
-          <small>Upcoming this week</small>
-          <strong>{workspace?.upcoming.length ?? '—'}</strong>
-          <span>Meetings you convene or attend</span>
-        </div>
-        <div className="metric">
-          <small>Notes ready</small>
-          <strong>{workspace?.notes.length ?? '—'}</strong>
-          <span>Transcripts or artifacts to review</span>
-        </div>
-      </section>
+      <div className={styles.columns}>
+        <section className={styles.card}>
+          <div className={styles.heading}>
+            <h2>Meeting notes</h2>
+            <input type="search" aria-label="Search meeting notes" placeholder="Search by title" value={query} onChange={(e) => setQuery(e.target.value)} />
+          </div>
+          {loading ? <p className={styles.empty}>Loading your notes…</p> : null}
+          {workspace && !notes.length ? (
+            <p className={styles.empty}>
+              {query ? 'No titles match that search.' : 'No notes yet. Create a meeting and upload its transcript to get started.'}
+            </p>
+          ) : null}
+          <ul>
+            {notes.map((meeting) => {
+              const [tone, label] = noteState(meeting);
+              return (
+                <li key={meeting.id}>
+                  <div className={styles.main}>
+                    <Link href={`/meetings/${meeting.id}`}>{meeting.title}</Link>
+                    <span>{formatWhen(meeting.scheduled_start_at ?? meeting.created_at)}</span>
+                  </div>
+                  <span className={styles.state} data-tone={tone}>{label}</span>
+                  {menu(meeting)}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
 
-      <DataTable
-        loading={workspace === null && !error}
-        emptyTitle="No pending invitations"
-        emptyDescription="When someone invites you to a meeting, it will appear here."
-        cols="minmax(0,2fr) minmax(0,1.3fr) .9fr 132px"
-        columns={[
-          { key: 'meeting', label: 'Meeting' },
-          { key: 'when', label: 'When' },
-          { key: 'role', label: 'Role' },
-          { key: 'actions', label: '' },
-        ]}
-        rows={(workspace?.pending ?? []).map((invitation) => {
-          const meetingId = invitationMeetingId(invitation);
-          return {
-            id: meetingId,
-            searchText: invitationTitle(invitation),
-            cells: [
-              <strong key="title">{invitationTitle(invitation)}</strong>,
-              formatWhen(invitationWhen(invitation)),
-              <ParticipationBadge key="role" role={invitationRole(invitation)} />,
-              <TableActions key="actions">
-                {meetingId ? <IconButton name="view" label="View Meeting" href={`/meetings/${meetingId}`} /> : null}
-                <IconButton
-                  name="check"
-                  label="Accept Invitation"
-                  variant="success"
-                  disabled={Boolean(actingId)}
-                  onClick={() => void respond(meetingId, 'accepted')}
-                />
-                <IconButton
-                  name="close"
-                  label="Decline Invitation"
-                  variant="danger"
-                  disabled={Boolean(actingId)}
-                  onClick={() => void respond(meetingId, 'declined')}
-                />
-              </TableActions>,
-            ],
-          };
-        })}
-      />
-
-      <DataTable
-        loading={workspace === null && !error}
-        emptyTitle="Nothing scheduled this week"
-        emptyDescription="Create a meeting to become Convenor, or accept an invitation."
-        cols="minmax(0,2fr) minmax(0,1.4fr) .9fr 1fr 128px"
-        columns={[
-          { key: 'meeting', label: 'Meeting' },
-          { key: 'when', label: 'When' },
-          { key: 'role', label: 'Role' },
-          { key: 'status', label: 'Status' },
-          { key: 'actions', label: '' },
-        ]}
-        rows={(workspace?.upcoming ?? []).map((meeting) => ({
-          id: meeting.id,
-          cells: [
-            <strong key="title">{meeting.title}</strong>,
-            formatWhen(meeting.scheduled_start_at),
-            <ParticipationBadge key="role" role={meeting.my_participation?.participation_role} />,
-            <StatusBadge key="status" value={meeting.status} />,
-            <TableActions key="actions">
-              <IconButton name="view" label="View Meeting" href={`/meetings/${meeting.id}`} />
-              <IconButton name="download" label="Add to Calendar" onClick={() => void exportToCalendar(meeting)} />
-              <IconButton name="trash" label="Delete Meeting" variant="danger" onClick={() => setDeleting(meeting)} />
-            </TableActions>,
-          ],
-        }))}
-      />
-
-      <DataTable
-        loading={workspace === null && !error}
-        emptyTitle="No notes yet"
-        emptyDescription="Notes appear after a meeting has a transcript or uploaded artifacts."
-        cols="minmax(0,2fr) minmax(0,1.3fr) .9fr 1fr 128px"
-        columns={[
-          { key: 'meeting', label: 'Meeting' },
-          { key: 'processing', label: 'Processing' },
-          { key: 'role', label: 'Role' },
-          { key: 'status', label: 'Status' },
-          { key: 'actions', label: '' },
-        ]}
-        rows={(workspace?.notes ?? []).map((meeting) => ({
-          id: meeting.id,
-          cells: [
-            <strong key="title">{meeting.title}</strong>,
-            meeting.processing_status.replaceAll('_', ' '),
-            <ParticipationBadge key="role" role={meeting.my_participation?.participation_role} />,
-            <StatusBadge key="status" value={meeting.status} />,
-            <TableActions key="actions">
-              <IconButton name="view" label="View Meeting" href={`/meetings/${meeting.id}`} />
-              <IconButton name="download" label="Add to Calendar" onClick={() => void exportToCalendar(meeting)} />
-              <IconButton name="trash" label="Delete Meeting" variant="danger" onClick={() => setDeleting(meeting)} />
-            </TableActions>,
-          ],
-        }))}
-      />
+        <section className={styles.card}>
+          <div className={styles.heading}>
+            <h2>This week</h2>
+            <Link className={styles.textButton} href="/calendar">Open calendar</Link>
+          </div>
+          {loading ? <p className={styles.empty}>Loading your week…</p> : null}
+          {workspace && !upcoming.length ? <p className={styles.empty}>Nothing scheduled this week.</p> : null}
+          <ul>
+            {upcoming.map((meeting) => {
+              const when = dayParts(meeting.scheduled_start_at);
+              return (
+                <li key={meeting.id}>
+                  <time className={styles.date} dateTime={meeting.scheduled_start_at}>
+                    <span>{when.weekday}</span>
+                    <strong>{when.day}</strong>
+                  </time>
+                  <div className={styles.main}>
+                    <Link href={`/meetings/${meeting.id}`}>{meeting.title}</Link>
+                    <span>{when.time}</span>
+                  </div>
+                  {menu(meeting)}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      </div>
       <ConfirmDialog
         open={Boolean(deleting)}
         title="Delete Meeting"
