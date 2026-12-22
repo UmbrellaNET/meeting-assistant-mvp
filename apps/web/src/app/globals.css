@@ -565,5 +565,21 @@ pre,code{white-space:pre-wrap;overflow-wrap:anywhere;max-width:100%}
 /* Related passages on the search page */
 .search-related-text{white-space:pre-wrap;color:var(--muted);font-size:14px;line-height:1.5}
 
-/* Calmer navigation: brand colour marks only the current page */
-.sidebar nav a:not(.active):not(:hover),.nav-group-toggle:not(.active):not(:hover){color:var(--muted)}
+/* Clean shapes and spacing, original UmbrellaNET colours */
+:root{
+  --action-shadow:0 1px 2px rgba(160,48,144,.18);
+  --action-shadow-hover:0 8px 20px rgba(160,48,144,.28);
+  --shadow:0 1px 2px rgba(160,48,144,.04),0 14px 36px rgba(160,48,144,.07);
+}
+body{-webkit-font-smoothing:antialiased}
+.page-header h1{font-weight:800;letter-spacing:-.035em}
+.sidebar nav a{border-radius:999px;padding:12px 18px;color:var(--muted)}
+.sidebar nav a:hover{background:var(--primary-soft);color:var(--primary-hover)}
+.sidebar nav a.active{background:var(--primary-soft);color:var(--primary-hover)}
+.nav-group-toggle:not(.active):not(:hover){color:var(--muted)}
+.primary-button,.secondary-button,.small-button,.danger-button{border-radius:999px}
+.primary-button{padding:12px 22px}
+.metric,.panel{border-radius:24px}
+.panel{padding:26px}
+input:not([type=checkbox]):not([type=radio]):not([type=file]),select,textarea{border:1px solid var(--line);border-radius:12px}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--primary);box-shadow:var(--focus-ring)}
