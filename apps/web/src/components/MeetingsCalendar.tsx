@@ -8,16 +8,21 @@ import interactionPlugin from '@fullcalendar/interaction';
 import type { EventClickArg } from '@fullcalendar/core';
 import { api } from '@/lib/api';
 import type { Meeting, Paginated } from '@/lib/types';
+import styles from '@/app/calendar/calendar.module.css';
 
-export function MeetingsCalendar() {
+export function MeetingsCalendar({ onLoad }: { onLoad?: (meetings: Meeting[]) => void }) {
   const router = useRouter();
   const [meetings, setMeetings] = useState<Meeting[]>([]);
   const [error, setError] = useState('');
 
   useEffect(() => {
     api<Paginated<Meeting>>('/meetings?per_page=100')
-      .then((page) => setMeetings(page.data))
+      .then((page) => {
+        setMeetings(page.data);
+        onLoad?.(page.data);
+      })
       .catch((e) => setError(e.message));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const events = useMemo(
@@ -36,7 +41,7 @@ export function MeetingsCalendar() {
   };
 
   return (
-    <section className="panel calendar-panel">
+    <section className={`panel calendar-panel ${styles.cal}`}>
       {error && <div className="error-box">{error}</div>}
       <FullCalendar
         plugins={[dayGridPlugin, timeGridPlugin, interactionPlugin]}
@@ -47,6 +52,11 @@ export function MeetingsCalendar() {
           right: 'dayGridMonth,timeGridWeek',
         }}
         height="auto"
+        fixedWeekCount={false}
+        dayMaxEvents={3}
+        nowIndicator
+        eventTimeFormat={{ hour: 'numeric', minute: '2-digit', meridiem: 'short' }}
+        displayEventEnd={false}
         events={events}
         eventClick={onEventClick}
       />
